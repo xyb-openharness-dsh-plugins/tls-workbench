@@ -1,0 +1,18 @@
+{
+  "packageName": "@xyb-community/tls-workbench",
+  "title": "小溶护宝 TlsPal · 肿瘤溶解综合征工作台",
+  "repository": "https://github.com/xyb-openharness-dsh-plugins/tls-workbench",
+  "description": "面向肿瘤溶解综合征（TLS）高风险患者及照护者的代谢指标追踪、水化出入量与急诊红旗个人健康工作台",
+  "slug": "tls",
+  "targetUsers": "高肿瘤负荷化疗或靶向启动期患者及照护者",
+  "scenario": "整理血尿酸/血钾/血磷/校正钙/肌酐/LDH 代谢趋势、水化尿量出入量平衡与降尿酸安全核对，及时识别高钾及少尿急诊红旗",
+  "completion": "完成 M0-M7 全周期开发、双门禁、16/16 单测、Puppeteer 截图验收、v0.1.0 发布及 DSH Desktop 装机",
+  "coreFlow": [
+    "急诊红旗与 G6PD 禁忌核对",
+    "溶瘤代谢四联与肾功指标追踪",
+    "水化出入量与降尿酸治疗泳道",
+    "一图秀与就诊摘要导出"
+  ],
+  "layoutMode": "business-first",
+  "businessWidth": 0.65
+}

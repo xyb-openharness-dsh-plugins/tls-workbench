@@ -1,0 +1,15 @@
+# 与 CX-007 样板基线的差异矩阵（DIFF-MATRIX）· 小溶护宝 TlsPal（CX-014A）
+
+> 本表记录 `tls-workbench`（肿瘤溶解综合征 · 小溶护宝 TlsPal · CX-014A）相对 CX-007 样板基线在域模型、指标体系、红线护栏、临床研究、疾病概要与截图脚本上的全部实质性领域演进；架构壳层（DSH `customFrame: true` 0.65/0.35 分栏、本机 SQLite WAL、三出口私密隔离、MinerU 六部件、194px 3D 翻卡与 `padR=168` 一图秀框架）保持家族同源。
+
+| 对比维度 | CX-007 样板基线（旧域结构） | 小溶护宝 TlsPal（CX-014A 现实现） | 变更文件与依据 |
+|---|---|---|---|
+| 身份与路由 | 旧插件 ID / 前缀 / 品牌字 | `PACKAGE_NAME=@xyb-community/tls-workbench`、`PLUGIN_ID=tls-main`、`API_PREFIX=tls`、`UI_ENTRY=/tls/`、`DB_FILE=tls_workbench.sqlite`、品牌「小溶护宝 TlsPal」/「溶」 | `lib/identity.js`、`package.json`、`public/index.html`、`src/client.js` |
+| 域模型（7 张专属表） | 旧脉管评估与随访日志表（4 组旧日志数组） | 全部重构为 TLS 专属 7 表：`tls_diagnosis`（`tlsRecord`）、`metabolic_panels`（`metabolicPanels`）、`treatment_courses`（`treatments`）、`hydration_io_logs`（`hydrationIoLogs`）、`hyperk_cardiac_logs`（`hyperkCardiacLogs`）、`urate_g6pd_logs`（`urateG6pdLogs`）、`rrt_nephro_logs`（`rrtNephroLogs`），共 25 张业务表，0 判读列 | `schema/schema.sql`、`schema/0001_initial.sql`、`lib/db.mjs`、`lib/privacy.mjs` |
+| 指标体系与图表模式 | 9 大分组 22 项指标，含离散散点（`chartMode: 'dots'`） | 精炼为 **4 组 8 项**核心代谢与肾功指标：`URIC_ACID`、`LDH`、`POTASSIUM`、`PHOSPHATE`、`CORR_CALCIUM`、`SCR`、`EGFR`、`URINE_24H`；**全部 `chartMode: 'curve'`**，无离散散点；默认看板 `dashKeys` 与一图秀默认选中均为 `['URIC_ACID','POTASSIUM','URINE_24H','SCR']` | `docs/TLS-DOMAIN-CONTRACT.md`、`public/demo-data.js`、`public/app.js`、`dsh/mineru.js` |
+| 阈值对照口径 | 旧分级/参考线 | 仅对照 Cairo-Bishop 2004 实验室绝对阈值（`UA ≥476`、`K⁺ ≥6.0`、`PO₄ ≥1.45`、`Ca ≤1.75`、`24h 尿量 <400 / <100`）并显式标注「（对照）」；**禁用 `×ULN` 型阈值规则**，绝不自动判定 LTLS / CTLS | `public/app.js` `badgeForMetric()`、`docs/SPEC.md` |
+| 首屏双红线护栏 | 单段侧栏免责声明，无首屏独立双红线条 | 新增看板与安全专护首屏常显双红线条（`.redline-bar` / `.redline-item.flag` 红左框浅红底 / `.redline-item.contra` 琥珀左框浅黄底 / `.redline-ico`）：① 高钾致命心律失常与少尿/无尿急诊红旗；② 拉布立酶（Rasburicase）遇 G6PD 缺乏绝对禁忌 | `public/app.js` `redlineBarHtml()`、`public/style.css` |
+| 治疗泳道与专护子页 | 旧药物/器械历程与 4 个旧专护页 | `courseKind` 改为 `allopurinol` / `febuxostat` / `rasburicase` / `hydration_diuresis` / `rrt_dialysis` / `other`；专护 4 子页改为 `hydration_io`（水化出入量打卡）、`hyperk_cardiac`（高钾与心电监护）、`urate_g6pd`（降尿酸与 G6PD 核对）、`rrt_nephro`（肾内科会诊与肾替代） | `public/app.js`、`lib/db.mjs` |
+| 临床研究快照与粗筛 | `research/trials-snapshot.json` 与 4 个旧亚型 | 快照迁至 `data/trials-2026.json`（随包 `files` 白名单发出，30 条经核实的真实 NCT，覆盖拉布立酶、非布司他、别嘌醇、CRRT/RRT、维奈克拉爬坡、CAR-T/双抗高肿瘤负荷）；`public/trial-match.js` 的 4 个亚型改为 `tls_urate_lowering`、`tls_hyperk_renal`、`tls_venetoclax_ramp`、`tls_cart_highburden` | `dsh/workbench.js`、`data/trials-2026.json`、`public/trial-match.js`、`package.json` |
+| 疾病概要（36 号） | 旧病种科普四段 | 全面重写为 TLS（ICD-10: E88.3）四段同源科普（定义 / Cairo-Bishop 2004、Howard 2011、ASCO、BSH 2015 & 2025、US FDA 拉布立酶黑框警告、NCI CTCAE v5.0 / 治疗全景事实收口 / 仅事实发展趋势），0 展望评价词 | `public/primer-data.js`、`docs/DISEASE-PRIMER.md`、`README.md` |
+| 演示档案与截图脚本 | 旧 A/B 档案，输出至 `docs/shots/` 5 张 | 更新为 `profile-a` 陈国栋（Burkitt 淋巴瘤高肿瘤负荷、别嘌醇→拉布立酶、G6PD 正常、高钾急诊恢复）与 `profile-b` 林淑敏（CLL 维奈克拉爬坡、eGFR 52、非布司他、G6PD 偏低避免拉布立酶）；`scripts/capture-shots.mjs` 输出 `docs/screenshots/01-overview.png`、`02-metrics-3d-flip.png`、`03-onemap.png` | `public/demo-data.js`、`scripts/capture-shots.mjs` |
