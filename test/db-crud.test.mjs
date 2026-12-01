@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { openStore, closeStore, seedDemoData, readBootstrap, createSubject, deleteSubject, addRecord, saveHospital } from '../lib/db.mjs'
+import { openStore, closeStore, seedDemoData, readBootstrap, readSubject, createSubject, deleteSubject, addRecord, saveHospital } from '../lib/db.mjs'
 
 test('SQLite 演示播种、建档、新增 TLS 记录与删档闭环', () => {
   const db = openStore(':memory:')
@@ -27,6 +27,38 @@ test('SQLite 演示播种、建档、新增 TLS 记录与删档闭环', () => {
     assert.equal(r3.ok, true)
     const r4 = saveHospital(db, { profileKey: created.profileKey, name: '肿瘤防治中心', dept: '血液科 TLS 门诊' })
     assert.equal(r4.ok, true)
+
+    const r5 = addRecord(db, {
+      kind: 'emergency_hospitals',
+      profileKey: created.profileKey,
+      payload: {
+        hospitals: [
+          { id: 'eh-1', group: 'heme_er', rank: 1, name: '示范血液肿瘤急诊中心', dept: '血液肿瘤急诊', doctor: '李主任', phone: '010-12345678', distanceKm: 3.2, capabilityVerified: true, note: '24h 拉布立酶备药' },
+        ],
+      },
+    })
+    assert.equal(r5.ok, true)
+
+    const r6 = addRecord(db, {
+      kind: 'unified_score',
+      profileKey: created.profileKey,
+      payload: {
+        inputs: { date: '2026-12-01', uricAcid: 520, potassium: 6.2, phosphate: 1.6, corrCalcium: 1.7, scr: 140, uln: 90, arrhythmia: '1', seizure: '0', g6pd: 'normal' },
+        labsToSave: [
+          { metricKey: 'URIC_ACID', value: 520, date: '2026-12-01' },
+          { metricKey: 'POTASSIUM', value: 6.2, date: '2026-12-01' },
+          { metricKey: 'NON_EXISTENT_KEY', value: 99, date: '2026-12-01' },
+        ],
+      },
+    })
+    assert.equal(r6.ok, true)
+    assert.equal(r6.savedLabs, 2)
+
+    const sub = readSubject(db, created.profileKey)
+    assert.equal(sub.emergencyHospitals.length, 1)
+    assert.equal(sub.emergencyHospitals[0].name, '示范血液肿瘤急诊中心')
+    assert.equal(sub.scoreInputs.potassium, 6.2)
+    assert.ok(sub.labs.some((l) => l.metricKey === 'POTASSIUM' && l.value === 6.2))
 
     const del = deleteSubject(db, created.profileKey)
     assert.equal(del.ok, true)

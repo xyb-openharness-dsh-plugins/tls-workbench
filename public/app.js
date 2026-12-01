@@ -16,10 +16,10 @@
     { key: 'dashboard', label: '看板', sub: '双红线与急诊红旗', subs: [{ key: 'overview', label: '全景总览' }, { key: 'alerts', label: '随访提醒与待问' }] },
     { key: 'metrics', label: '指标', sub: '4大分组8项与3D翻转卡', subs: [{ key: 'cards', label: '4组8项指标卡（点击翻转）' }, { key: 'table', label: '全部测量明细' }] },
     { key: 'timeline', label: '一图秀', sub: '多指标趋势与降尿酸泳道', subs: [{ key: 'chart', label: '多指标一图秀' }, { key: 'lanes', label: '治疗泳道明细' }] },
-    { key: 'treatment', label: '降尿酸与水化', sub: 'Cairo-Bishop 原文与方案', subs: [{ key: 'regimen_plan', label: '降尿酸与水化泳道' }, { key: 'diagnosis', label: 'Cairo-Bishop 要素与医生结论原文' }, { key: 'metabolic_milestones', label: '代谢四联与肾功里程碑' }] },
-    { key: 'care', label: '安全专护', sub: '水化打卡/高钾/G6PD/肾内科', subs: [{ key: 'hydration_io', label: '水化出入量打卡' }, { key: 'hyperk_cardiac', label: '高钾与心电监护' }, { key: 'urate_g6pd', label: '降尿酸药物与 G6PD 核对' }, { key: 'rrt_nephro', label: '肾内科会诊与肾替代记录' }] },
+    { key: 'treatment', label: '降尿酸与水化', sub: 'Cairo-Bishop 原文与四大路径', subs: [{ key: 'regimen_plan', label: '降尿酸与水化泳道' }, { key: 'modality_cards', label: '干预路径与 6 维对比' }, { key: 'diagnosis', label: 'Cairo-Bishop 要素与医生结论原文' }, { key: 'metabolic_milestones', label: '代谢四联与肾功里程碑' }] },
+    { key: 'care', label: '安全专护', sub: '统一评分/水化/高钾/G6PD/肾内科', subs: [{ key: 'scores_unified', label: '统一多维评分与实时试算' }, { key: 'hydration_io', label: '水化出入量打卡' }, { key: 'hyperk_cardiac', label: '高钾与心电监护' }, { key: 'urate_g6pd', label: '降尿酸药物与 G6PD 核对' }, { key: 'rrt_nephro', label: '肾内科会诊与肾替代记录' }] },
     { key: 'trials', label: '临床研究', sub: 'TLS 登记粗筛', subs: [{ key: 'match', label: '临床研究粗筛对照' }, { key: 'saved', label: '已收藏待问' }] },
-    { key: 'records', label: '资料与报告', sub: '检验/心电图/用药/解析', subs: [{ key: 'docs', label: '报告与原件' }, { key: 'meds', label: '在用药物' }, { key: 'hospitals', label: '就诊医院' }, { key: 'import', label: '本机文本抽取' }] },
+    { key: 'records', label: '资料与报告', sub: '检验/心电图/应急医院/解析', subs: [{ key: 'docs', label: '报告与原件' }, { key: 'meds', label: '在用药物' }, { key: 'hospitals', label: '应急医院和医生' }, { key: 'import', label: '本机文本抽取' }] },
     { key: 'visits', label: '复诊与私密', sub: '问题清单与私密隔离区', subs: [{ key: 'prep', label: '复诊问题清单' }, { key: 'feelings', label: '私密感受（三出口隔离）' }] }
   ]
 
@@ -46,7 +46,13 @@
     trialPrefs: { type: 'interventional', region: 'all', subtype: 'all', keyword: '' },
     trialRecords: null,
     trialSnapshotTotal: 0,
-    lastImportCandidates: []
+    lastImportCandidates: [],
+    hospGroupFilter: 'all',
+    scoreMode: 'manual',
+    scoreDraft: null,
+    scoreSynced: true,
+    voiceDraftText: '',
+    dragHospId: null
   }
 
   function $(sel, root) { return (root || document).querySelector(sel) }
@@ -588,7 +594,98 @@
     '</section>'
   }
 
+  function emergencyHospitalGroups() {
+    return data().EMERGENCY_HOSPITAL_GROUPS || [
+      { key: 'heme_er', label: '血液肿瘤急诊拉布立酶备药组' },
+      { key: 'crrt_icu', label: '重症肾内 24h CRRT 透析组' },
+      { key: 'g6pd_lab', label: '急诊冰浴尿酸与 G6PD 检验组' }
+    ]
+  }
+
+  function groupLabelOf(key) {
+    var gs = emergencyHospitalGroups()
+    for (var i = 0; i < gs.length; i++) if (gs[i].key === key) return gs[i].label
+    return key || '未分组'
+  }
+
+  function interventionPathways() {
+    return data().TLS_INTERVENTION_PATHWAYS || []
+  }
+
+  function ensureEmergencyHospitals(prof) {
+    if (!Array.isArray(prof.emergencyHospitals)) prof.emergencyHospitals = []
+    return prof.emergencyHospitals
+  }
+
+  function sortedGroupHospitals(prof, groupKey) {
+    return ensureEmergencyHospitals(prof).filter(function (h) {
+      return !groupKey || groupKey === 'all' || h.group === groupKey
+    }).slice().sort(function (a, b) {
+      return Number(a.rank || 99) - Number(b.rank || 99)
+    })
+  }
+
+  function normalizeGroupRanks(prof, groupKey) {
+    var list = ensureEmergencyHospitals(prof)
+    var inGroup = list.filter(function (h) { return h.group === groupKey })
+      .sort(function (a, b) { return Number(a.rank || 99) - Number(b.rank || 99) })
+    inGroup.forEach(function (h, idx) { h.rank = idx + 1 })
+  }
+
+  function renderModalityCards(prof) {
+    var pathways = interventionPathways()
+    var cardsHtml = pathways.map(function (pw) {
+      var hs = sortedGroupHospitals(prof, pw.linkedGroup).slice(0, 3)
+      var hospHtml = hs.length
+        ? '<ul class="pw-hosp-list">' + hs.map(function (h) {
+            return '<li>' +
+              (Number(h.rank) === 1 ? '<span class="tag ok">🏠❤️ 首选送医</span> ' : '<span class="tag">TOP ' + esc(h.rank) + '</span> ') +
+              '<strong>' + esc(h.name) + '</strong> · <small>' + esc(h.dept || '') + (h.doctor ? ' · ' + esc(h.doctor) : '') + (h.phone ? ' · ' + esc(h.phone) : '') + '</small>' +
+              (h.capabilityVerified ? ' <span class="tag ok">✓ 能力已核</span>' : ' <span class="tag warn">⚠️ 未核能力</span>') +
+            '</li>'
+          }).join('') + '</ul>'
+        : '<p class="muted">该救治分组暂未登记应急医院，可点击上方按钮前往配置 TOP 1-3。</p>'
+
+      return '<article class="pathway-card">' +
+        '<div class="pw-head"><div><span class="pill-tag">' + esc(pw.badge || '干预路径') + '</span><h3>' + esc(pw.title) + '</h3><p>' + esc(pw.subtitle) + '</p></div>' +
+        '<button type="button" class="btn-ghost" data-action="jump-hospitals" data-group="' + esc(pw.linkedGroup) + '">管理关联医院（' + esc(groupLabelOf(pw.linkedGroup)) + '） →</button></div>' +
+        '<div class="pw-cols">' +
+          '<div><strong>关键安全提醒</strong><ul class="pw-list">' + (pw.reminders || []).map(function (r) { return '<li>' + esc(r) + '</li>' }).join('') + '</ul></div>' +
+          '<div><strong>复诊待问医生清单</strong><ul class="pw-list">' + (pw.doctorQuestions || []).map(function (q) { return '<li>' + esc(q) + '</li>' }).join('') + '</ul></div>' +
+        '</div>' +
+        '<div class="pw-hosp-box"><strong>关联应急医院与医生（TOP 1-3）</strong>' + hospHtml + '</div>' +
+      '</article>'
+    }).join('')
+
+    var dimRows = [
+      { key: 'indication', label: '适用指征与急症边界' },
+      { key: 'safetyRule', label: '禁忌与红线核对' },
+      { key: 'labThreshold', label: '关键实验室阈值' },
+      { key: 'renalRule', label: '肾功与尿量要求' },
+      { key: 'durationWindow', label: '疗程与时间窗' },
+      { key: 'monitoringKey', label: '核心监测指标' }
+    ]
+
+    var tableHtml = '<div class="table-wrap"><table class="data-table"><thead><tr><th>对比维度</th>' +
+      pathways.map(function (pw) { return '<th>' + esc(pw.title) + '</th>' }).join('') +
+      '</tr></thead><tbody>' +
+      dimRows.map(function (d) {
+        return '<tr><td><strong>' + esc(d.label) + '</strong></td>' +
+          pathways.map(function (pw) { return '<td>' + esc((pw.dims && pw.dims[d.key]) || '—') + '</td>' }).join('') +
+        '</tr>'
+      }).join('') +
+      '</tbody></table></div>'
+
+    return redlineBarHtml() + '<section class="card">' +
+      '<div class="card-head"><div><h2>四大 TLS 干预路径管理与 6 维对比（联动应急医院）</h2><p>覆盖强力水化与降尿酸预防、拉布立酶（须先排 G6PD）、高钾护心降钾与急诊 CRRT 四条路径；仅作结构化对照，治疗选择归主管医生</p></div></div>' +
+      '<div class="pathway-grid">' + cardsHtml + '</div>' +
+      '<h3 class="sub-h3">四大干预路径 6 维临床关键边界对比表</h3>' +
+      tableHtml +
+    '</section>'
+  }
+
   function renderTreatment(prof, sub) {
+    if (sub === 'modality_cards') return renderModalityCards(prof)
     var dg = prof.tlsRecord || {}
     if (sub === 'diagnosis') {
       return '<section class="card">' +
@@ -631,7 +728,343 @@
     '</section>'
   }
 
+  function latestLabNum(prof, key) {
+    var rows = labsFor(prof, key, 'all')
+    if (!rows.length) return ''
+    var v = Number(rows[rows.length - 1].value)
+    return isFinite(v) ? v : ''
+  }
+
+  var SCORE_NUM_KEYS = ['uricAcid', 'potassium', 'phosphate', 'corrCalcium', 'scr', 'uln', 'urine24h', 'weightKg']
+
+  function defaultScoreInputs(prof) {
+    var today = data().TODAY || '2026-11-27'
+    var saved = prof && prof.scoreInputs && typeof prof.scoreInputs === 'object' ? prof.scoreInputs : null
+    var out
+    if (saved) {
+      out = { date: saved.date || today }
+      SCORE_NUM_KEYS.forEach(function (k) { out[k] = saved[k] != null && saved[k] !== '' ? saved[k] : '' })
+      out.arrhythmiaFlag = saved.arrhythmiaFlag != null ? String(saved.arrhythmiaFlag) : ''
+      out.seizureFlag = saved.seizureFlag != null ? String(saved.seizureFlag) : ''
+      out.g6pd = saved.g6pd === 'normal' || saved.g6pd === 'deficient' ? saved.g6pd : ''
+      return out
+    }
+    return {
+      date: today,
+      uricAcid: latestLabNum(prof, 'URIC_ACID'),
+      potassium: latestLabNum(prof, 'POTASSIUM'),
+      phosphate: latestLabNum(prof, 'PHOSPHATE'),
+      corrCalcium: latestLabNum(prof, 'CORR_CALCIUM'),
+      scr: latestLabNum(prof, 'SCR'),
+      uln: '',
+      urine24h: latestLabNum(prof, 'URINE_24H'),
+      weightKg: '',
+      arrhythmiaFlag: '',
+      seizureFlag: '',
+      g6pd: ''
+    }
+  }
+
+  function activeScoreInputs(prof) {
+    if (!state.scoreDraft) {
+      state.scoreDraft = defaultScoreInputs(prof)
+      state.scoreSynced = true
+    }
+    return state.scoreDraft
+  }
+
+  function numOrNull(v) {
+    if (v === '' || v == null) return null
+    var n = Number(v)
+    return isFinite(n) ? n : null
+  }
+
+  function flagOrNull(v) {
+    return v === '1' ? 1 : (v === '0' ? 0 : null)
+  }
+
+  function sumKnown(items) {
+    var known = items.filter(function (x) { return x.pts != null })
+    return {
+      sum: known.reduce(function (acc, x) { return acc + x.pts }, 0),
+      missing: items.length - known.length
+    }
+  }
+
+  function computeUnifiedScores(inp) {
+    var ua = numOrNull(inp.uricAcid)
+    var k = numOrNull(inp.potassium)
+    var p = numOrNull(inp.phosphate)
+    var ca = numOrNull(inp.corrCalcium)
+    var scr = numOrNull(inp.scr)
+    var uln = numOrNull(inp.uln)
+    var urine = numOrNull(inp.urine24h)
+    var wt = numOrNull(inp.weightKg)
+    var arr = flagOrNull(inp.arrhythmiaFlag)
+    var sz = flagOrNull(inp.seizureFlag)
+
+    var ltlsItems = [
+      { label: '尿酸 ≥476 μmol/L', val: ua == null ? '待补' : (ua + ' μmol/L'), pts: ua == null ? null : (ua >= 476 ? 1 : 0) },
+      { label: '血钾 K⁺ ≥6.0 mmol/L', val: k == null ? '待补' : (k + ' mmol/L'), pts: k == null ? null : (k >= 6.0 ? 1 : 0) },
+      { label: '血磷 ≥1.45 mmol/L', val: p == null ? '待补' : (p + ' mmol/L'), pts: p == null ? null : (p >= 1.45 ? 1 : 0) },
+      { label: '校正钙 ≤1.75 mmol/L', val: ca == null ? '待补' : (ca + ' mmol/L'), pts: ca == null ? null : (ca <= 1.75 ? 1 : 0) }
+    ]
+    var lt = sumKnown(ltlsItems)
+    var ltBand = lt.missing === ltlsItems.length ? '待补'
+      : (lt.sum >= 2 ? '≥2 项命中（达 Cairo-Bishop 实验室要素算术窗）' : (lt.missing ? lt.sum + ' 项命中 · ' + lt.missing + ' 项待补' : lt.sum + ' 项命中（未达 2 项窗）'))
+
+    var ratio = (scr != null && uln != null && uln > 0) ? scr / uln : null
+    var ctlsItems = [
+      { label: '血肌酐 ≥1.5×ULN', val: ratio == null ? '待补（需肌酐与 ULN）' : (scr + ' / ULN ' + uln + ' = ' + ratio.toFixed(2) + '×'), pts: ratio == null ? null : (ratio >= 1.5 ? 1 : 0) },
+      { label: '心律失常/猝死风险（医生记录）', val: arr == null ? '待补' : (arr === 1 ? '有' : '无'), pts: arr },
+      { label: '惊厥/抽搐发作', val: sz == null ? '待补' : (sz === 1 ? '有' : '无'), pts: sz }
+    ]
+    var ct = sumKnown(ctlsItems)
+    var ctBand = ct.missing === ctlsItems.length ? '待补'
+      : (ct.sum >= 1 ? '≥1 项器官损害命中（与实验室要素同现时对照 CTLS 窗）' : (ct.missing ? '0 项命中 · ' + ct.missing + ' 项待补' : '0 项命中'))
+
+    var cap = (ca != null && p != null) ? ca * p * 12.4 : null
+    var capText = cap == null ? '待补' : cap.toFixed(1) + ' mg²/dL²'
+    var capHint = cap == null ? '待补钙/磷' : (cap >= 70 ? '≥70 钙磷沉积风险参考窗' : '<70 参考窗内')
+    var uph = (urine != null && wt != null && wt > 0) ? urine / wt / 24 : null
+    var uphText = uph == null ? '待补' : uph.toFixed(2) + ' mL/kg/h'
+    var uphHint = uph == null ? '待补尿量/体重' : (uph < 0.5 ? '<0.5 少尿红线' : (uph < 1 ? '0.5–1.0 偏低，联系团队核对水化' : '≥1.0 水化尿量参考窗'))
+    var g6 = inp.g6pd
+    var g6Text = g6 === 'normal' ? '活性正常' : (g6 === 'deficient' ? 'G6PD 缺乏' : '待补')
+    var g6Hint = g6 === 'normal' ? '已核正常，拉布立酶须医生/药师双核对'
+      : (g6 === 'deficient' ? '拉布立酶绝对禁忌（红线二）' : '未出结果前不得使用拉布立酶；抽血须冰浴送检')
+
+    var safetyItems = [
+      { label: '钙磷乘积（校正钙×磷×12.4）', val: capText, ptsText: capHint, miss: cap == null },
+      { label: '水化尿量（24h 尿量 ÷ 体重 ÷ 24）', val: uphText, ptsText: uphHint, miss: uph == null },
+      { label: 'G6PD 与拉布立酶安全窗', val: g6Text, ptsText: g6Hint, miss: !g6 }
+    ]
+
+    return {
+      ltls: { sum: lt.sum, missing: lt.missing, band: ltBand, items: ltlsItems },
+      ctls: { sum: ct.sum, missing: ct.missing, band: ctBand, items: ctlsItems },
+      safety: { cap: cap, capText: capText, capHint: capHint, uph: uph, uphText: uphText, uphHint: uphHint, g6Text: g6Text, g6Hint: g6Hint, items: safetyItems }
+    }
+  }
+
+  function parseVoiceScoreText(txt, base) {
+    var out = Object.assign({}, base)
+    var s = String(txt || '')
+    function pickNum(re) {
+      var m = s.match(re)
+      return m && isFinite(Number(m[1])) ? Number(m[1]) : null
+    }
+    var map = [
+      ['uricAcid', /(?:血尿酸|尿酸|UA)\s*[:：]?\s*(\d+(?:\.\d+)?)/i],
+      ['potassium', /(?:血钾|钾|K\+?)\s*[:：]?\s*(\d+(?:\.\d+)?)/i],
+      ['phosphate', /(?:血磷|磷)\s*[:：]?\s*(\d+(?:\.\d+)?)/],
+      ['corrCalcium', /(?:校正钙|血钙|钙)\s*[:：]?\s*(\d+(?:\.\d+)?)/],
+      ['scr', /(?:血肌酐|肌酐|SCr)\s*[:：]?\s*(\d+(?:\.\d+)?)/i],
+      ['uln', /(?:参考上限|ULN)\s*[:：]?\s*(\d+(?:\.\d+)?)/i],
+      ['urine24h', /尿量\s*[:：]?\s*(\d+(?:\.\d+)?)/],
+      ['weightKg', /体重\s*[:：]?\s*(\d+(?:\.\d+)?)/]
+    ]
+    map.forEach(function (pair) {
+      var n = pickNum(pair[1])
+      if (n != null) out[pair[0]] = n
+    })
+    if (/无(?:心律失常|早搏|室速|室颤)/.test(s)) out.arrhythmiaFlag = '0'
+    else if (/心律失常|室速|室颤|早搏|传导阻滞/.test(s)) out.arrhythmiaFlag = '1'
+    if (/无(?:惊厥|抽搐|癫痫)/.test(s)) out.seizureFlag = '0'
+    else if (/惊厥|抽搐|癫痫/.test(s)) out.seizureFlag = '1'
+    if (/G6PD[^，。；,;]*(?:缺乏|缺陷|减低|降低)/i.test(s)) out.g6pd = 'deficient'
+    else if (/G6PD[^，。；,;]*正常/i.test(s)) out.g6pd = 'normal'
+    return out
+  }
+
+  function renderScoreLiveArea(inp) {
+    var res = computeUnifiedScores(inp)
+    function rowHtml(label, val, ptsText, isMissing) {
+      return '<div class="score-var' + (isMissing ? ' missing' : '') + '">' +
+        '<span>' + esc(label) + '</span>' +
+        '<b>' + esc(val) + '</b>' +
+        '<em>' + esc(ptsText) + '</em>' +
+      '</div>'
+    }
+    function ptsRows(items) {
+      return items.map(function (it) {
+        var miss = it.pts == null
+        return rowHtml(it.label, it.val, miss ? '待补' : (it.pts ? '命中 +1' : '未命中 0'), miss)
+      }).join('')
+    }
+    var safeRows = res.safety.items.map(function (it) { return rowHtml(it.label, it.val, it.ptsText, it.miss) }).join('')
+
+    function present(v, unit) { return v !== '' && v != null ? v + unit : '待补' }
+    var sharedRows = [
+      ['尿酸', present(inp.uricAcid, ' μmol/L'), 'LTLS（≥476）/ 拉布立酶前基线', res.ltls.items[0].pts == null ? '待补' : (res.ltls.items[0].pts ? '≥476 命中' : '未达 476')],
+      ['血钾 K⁺', present(inp.potassium, ' mmol/L'), 'LTLS（≥6.0）/ 高钾红线', res.ltls.items[1].pts == null ? '待补' : (res.ltls.items[1].pts ? '≥6.0 命中：红线一，联系急诊' : '未达 6.0')],
+      ['血磷 / 校正钙', present(inp.phosphate, '') + ' / ' + present(inp.corrCalcium, ' mmol/L'), 'LTLS（磷≥1.45、钙≤1.75）/ 钙磷乘积', res.safety.capText + ' · ' + res.safety.capHint],
+      ['血肌酐 / ULN', present(inp.scr, '') + ' / ' + present(inp.uln, ' μmol/L'), 'CTLS（≥1.5×ULN）', res.ctls.items[0].pts == null ? '待补' : (res.ctls.items[0].pts ? '≥1.5×ULN 命中' : '未达 1.5×ULN')],
+      ['24h 尿量 / 体重', present(inp.urine24h, ' mL') + ' / ' + present(inp.weightKg, ' kg'), '水化尿量 / 少尿红线', res.safety.uphText + ' · ' + res.safety.uphHint],
+      ['心律失常 / 惊厥', (inp.arrhythmiaFlag === '' ? '待补' : (inp.arrhythmiaFlag === '1' ? '心律失常+' : '心律失常-')) + ' · ' + (inp.seizureFlag === '' ? '待补' : (inp.seizureFlag === '1' ? '惊厥+' : '惊厥-')), 'CTLS 器官损害项', res.ctls.band],
+      ['G6PD 状态', res.safety.g6Text, '拉布立酶安全窗（红线二）', res.safety.g6Hint]
+    ]
+
+    return '<div class="score-card-grid">' +
+      '<div class="score-card">' +
+        '<div class="sc-head"><h4>Cairo-Bishop 实验室 TLS（LTLS）四要素算术对照</h4><span class="tag ' + (res.ltls.sum >= 2 ? 'warn' : 'ok') + '">' + esc(res.ltls.sum) + ' / 4 · ' + esc(res.ltls.band) + '</span></div>' +
+        '<p class="sc-sub">' + (res.ltls.missing ? ('尚有 ' + res.ltls.missing + ' 项待补（绝不按 0 项伪算）') : '4 项齐备，可与化验单原话互证；是否构成 TLS 归主管医生') + '</p>' +
+        '<div class="score-vars">' + ptsRows(res.ltls.items) + '</div>' +
+      '</div>' +
+      '<div class="score-card">' +
+        '<div class="sc-head"><h4>Cairo-Bishop 临床 TLS（CTLS）器官损害对照</h4><span class="tag ' + (res.ctls.sum >= 1 ? 'warn' : 'ok') + '">' + esc(res.ctls.sum) + ' / 3 · ' + esc(res.ctls.band) + '</span></div>' +
+        '<p class="sc-sub">' + (res.ctls.missing ? ('尚有 ' + res.ctls.missing + ' 项待补（绝不按 0 项伪算）') : '3 项齐备；心律失常、抽搐属急诊红旗，请立即联系 120') + '</p>' +
+        '<div class="score-vars">' + ptsRows(res.ctls.items) + '</div>' +
+      '</div>' +
+      '<div class="score-card">' +
+        '<div class="sc-head"><h4>钙磷乘积与水化尿量/G6PD 安全窗对照</h4><span class="tag">' + esc(res.safety.capText) + '</span></div>' +
+        '<p class="sc-sub">联动磷酸钙沉积参考窗、少尿红线与拉布立酶 G6PD 前置红线</p>' +
+        '<div class="score-vars">' + safeRows + '</div>' +
+      '</div>' +
+    '</div>' +
+    '<h3 class="sub-h3">三套评分共享变量实时对照表</h3>' +
+    '<div class="table-wrap"><table class="data-table"><thead><tr><th>共享变量</th><th>当前录入值</th><th>关联评分与规则</th><th>实时核对提示</th></tr></thead><tbody>' +
+      sharedRows.map(function (r) {
+        return '<tr><td><strong>' + esc(r[0]) + '</strong></td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td>' + esc(r[3]) + '</td></tr>'
+      }).join('') +
+    '</tbody></table></div>'
+  }
+
+  function flagOptions(name, cur, yesText) {
+    return '<select name="' + name + '">' +
+      '<option value=""' + (cur === '' ? ' selected' : '') + '>待补 · 未核实</option>' +
+      '<option value="0"' + (cur === '0' ? ' selected' : '') + '>0 · 无</option>' +
+      '<option value="1"' + (cur === '1' ? ' selected' : '') + '>1 · ' + yesText + '</option>' +
+    '</select>'
+  }
+
+  function renderUnifiedScores(prof) {
+    var inp = activeScoreInputs(prof)
+    var badgeHtml = state.scoreSynced
+      ? '<span class="tag ok" id="score-live-badge">✓ 已同步本机档案/SQLite</span>'
+      : '<span class="tag warn" id="score-live-badge">⚡ 实时试算中（未保存）</span>'
+
+    var modeHtml = '<div class="score-mode-bar">' +
+      '<div class="toolbar">' +
+        '<button type="button" class="' + (state.scoreMode === 'manual' ? 'btn-primary' : 'btn-ghost') + '" data-action="score-mode" data-mode="manual">⌨️ 手工快速输入（实时算分）</button>' +
+        '<button type="button" class="' + (state.scoreMode === 'voice' ? 'btn-primary' : 'btn-ghost') + '" data-action="score-mode" data-mode="voice">🎙️ 语音/一句话急诊后录入</button>' +
+      '</div>' +
+      badgeHtml +
+    '</div>'
+
+    function num(name, label, step) {
+      return '<label class="fld"><span>' + label + '</span><input type="number" step="' + step + '" name="' + name + '" value="' + esc(inp[name]) + '" placeholder="待补"></label>'
+    }
+    var inputPanel = ''
+    if (state.scoreMode === 'voice') {
+      inputPanel = '<div class="voice-box">' +
+        '<label class="fld"><span>粘贴或口述急诊/检验摘要（支持识别尿酸、血钾、血磷、校正钙、肌酐、肌酐参考上限、24h 尿量、体重、心律失常、抽搐与 G6PD 结果）</span>' +
+        '<textarea id="voice-score-input" rows="4" placeholder="示例：化疗第2天，尿酸 612，血钾 6.4，血磷 1.72，校正钙 1.74，肌酐 138，肌酐参考上限 90，24h尿量 380，体重 68，室性早搏，无抽搐，G6PD 活性正常。">' + esc(state.voiceDraftText) + '</textarea></label>' +
+        '<div class="toolbar">' +
+          '<button type="button" class="btn-primary" data-action="parse-save-voice-score">保存并评分</button>' +
+          '<button type="button" class="btn-ghost" data-action="fill-voice-score-demo">填入急诊口述示例</button>' +
+        '</div>' +
+      '</div>'
+    } else {
+      inputPanel = '<form id="unified-score-form" class="score-form">' +
+        '<div class="score-input-grid">' +
+          '<label class="fld"><span>评估日期</span><input type="date" name="date" value="' + esc(inp.date) + '"></label>' +
+          num('uricAcid', '尿酸 (μmol/L)', '1') +
+          num('potassium', '血钾 K⁺ (mmol/L)', '0.1') +
+          num('phosphate', '血磷 (mmol/L)', '0.01') +
+          num('corrCalcium', '校正钙 (mmol/L)', '0.01') +
+          num('scr', '血肌酐 SCr (μmol/L)', '0.1') +
+          num('uln', '肌酐参考上限 ULN (μmol/L)', '0.1') +
+          num('urine24h', '24h 尿量 (mL)', '1') +
+          num('weightKg', '体重 (kg)', '0.1') +
+          '<label class="fld"><span>心律失常（医生记录）</span>' + flagOptions('arrhythmiaFlag', inp.arrhythmiaFlag, '有（急诊红旗）') + '</label>' +
+          '<label class="fld"><span>惊厥/抽搐发作</span>' + flagOptions('seizureFlag', inp.seizureFlag, '有（急诊红旗）') + '</label>' +
+          '<label class="fld"><span>G6PD 检测结果</span><select name="g6pd">' +
+            '<option value=""' + (inp.g6pd === '' ? ' selected' : '') + '>待补 · 未检测</option>' +
+            '<option value="normal"' + (inp.g6pd === 'normal' ? ' selected' : '') + '>活性正常</option>' +
+            '<option value="deficient"' + (inp.g6pd === 'deficient' ? ' selected' : '') + '>缺乏（拉布立酶禁忌）</option>' +
+          '</select></label>' +
+        '</div>' +
+        '<div class="toolbar">' +
+          '<button type="button" class="btn-primary" data-action="save-unified-score">保存并评分</button>' +
+          '<button type="button" class="btn-ghost" data-action="reset-unified-score">恢复档案已存值</button>' +
+        '</div>' +
+      '</form>'
+    }
+
+    return redlineBarHtml() + '<section class="card">' +
+      '<div class="card-head"><div><h2>GBS 级统一多维评分与实时试算（LTLS / CTLS / 钙磷与 G6PD 安全窗）</h2><p>一次录入共享变量，实时对照三套 Cairo-Bishop 阈值与安全窗；缺项严格显示「待补」，绝不伪造 0 分；仅供复诊核对，不作诊断或用药指令</p></div></div>' +
+      modeHtml +
+      inputPanel +
+      '<div id="score-live-area">' + renderScoreLiveArea(inp) + '</div>' +
+    '</section>'
+  }
+
+  function renderEmergencyHospitals(prof) {
+    var groups = emergencyHospitalGroups()
+    var filter = state.hospGroupFilter || 'all'
+    var list = sortedGroupHospitals(prof, filter)
+    var pillsHtml = '<div class="hosp-filter-bar">' +
+      '<button type="button" class="chk-pill' + (filter === 'all' ? ' on' : '') + '" data-action="filter-hosp-group" data-group="all">全部救治分组（' + ensureEmergencyHospitals(prof).length + '）</button>' +
+      groups.map(function (g) {
+        var cnt = ensureEmergencyHospitals(prof).filter(function (h) { return h.group === g.key }).length
+        return '<button type="button" class="chk-pill' + (filter === g.key ? ' on' : '') + '" data-action="filter-hosp-group" data-group="' + esc(g.key) + '">' + esc(g.label) + '（' + cnt + '）</button>'
+      }).join('') +
+    '</div>'
+
+    var cardsHtml = list.map(function (h) {
+      var isTop1 = Number(h.rank) === 1
+      var verified = Boolean(h.capabilityVerified)
+      return '<div class="hosp-card' + (isTop1 ? ' primary' : '') + '" draggable="true" data-drag-hosp="' + esc(h.id) + '">' +
+        '<div class="hosp-top">' +
+          '<div class="hosp-title-wrap">' +
+            '<span class="tag ' + (isTop1 ? 'ok' : '') + '">' + (isTop1 ? '🏠❤️ 首选送医 · TOP 1' : 'TOP ' + esc(h.rank || '—')) + '</span>' +
+            '<span class="pill-tag">' + esc(groupLabelOf(h.group)) + '</span>' +
+            '<h4>' + esc(h.name) + '</h4>' +
+          '</div>' +
+          '<div class="hosp-actions">' +
+            '<button type="button" class="btn-mini" data-action="move-hosp-up" data-hosp-id="' + esc(h.id) + '" title="上移">↑</button>' +
+            '<button type="button" class="btn-mini" data-action="move-hosp-down" data-hosp-id="' + esc(h.id) + '" title="下移">↓</button>' +
+            '<button type="button" class="btn-mini" data-action="set-hosp-primary" data-hosp-id="' + esc(h.id) + '">❤️ 设为首选</button>' +
+            '<button type="button" class="btn-mini" data-action="edit-emerg-hospital" data-hosp-id="' + esc(h.id) + '">编辑</button>' +
+            '<button type="button" class="btn-mini" data-action="del-emerg-hospital" data-hosp-id="' + esc(h.id) + '">删除</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="hosp-meta">' +
+          '<span>科室：<b>' + esc(h.dept || '—') + '</b></span>' +
+          '<span>对接医生/团队：<b>' + esc(h.doctor || '—') + '</b></span>' +
+          '<span>联系电话：<b>' + esc(h.phone || '—') + '</b></span>' +
+          '<span>距家距离：<b>' + (h.distanceKm != null && h.distanceKm !== '' ? esc(h.distanceKm) + ' km' : '—') + '</b></span>' +
+        '</div>' +
+        (h.note ? '<p class="hosp-note">' + esc(h.note) + '</p>' : '') +
+        '<div class="hosp-gate">' +
+          '<label class="chk-pill' + (verified ? ' on' : '') + '">' +
+            '<input type="checkbox" data-action="toggle-hosp-verify" data-hosp-id="' + esc(h.id) + '"' + (verified ? ' checked' : '') + '>' +
+            '<span>🔒 防送错医院救治能力强制打勾门禁（已核实具备该组 24h 拉布立酶备药/CRRT/冰浴急检能力）</span>' +
+          '</label>' +
+          (verified ? '<span class="tag ok">✓ 能力已核实</span>' : '<span class="tag warn">⚠️ 未打勾前不可设为首选送医</span>') +
+        '</div>' +
+      '</div>'
+    }).join('')
+
+    var hs = prof.hospitals || []
+    return '<section class="card">' +
+      '<div class="card-head"><div><h2>应急医院和医生（按救治路径分组 · TOP 1-3 排序）</h2><p>支持按三大救治组筛选、拖拽卡片或点 ↑/↓ 调整 TOP 1-3 顺序；设有「🔒 防送错医院救治能力强制打勾门禁」，未核实救治能力不可设为「🏠❤️ 首选送医」</p></div>' +
+      '<button type="button" class="btn-primary" data-action="add-emerg-hospital">＋ 新增应急医院</button></div>' +
+      pillsHtml +
+      '<div class="hosp-list">' + (cardsHtml || '<p class="muted">当前分组暂无应急医院，点击右上角新增。</p>') + '</div>' +
+    '</section>' +
+    '<section class="card">' +
+      '<div class="card-head"><div><h2>就诊医院与血液/肾内科联络备忘</h2><p>记录主管血液肿瘤科、肾内科与重症医学科联络方式</p></div>' +
+      '<button type="button" class="btn-ghost" data-action="add-hospital">＋ 登记就诊医院</button></div>' +
+      '<ul class="list">' + (hs.map(function (h) {
+        return '<li><div><strong>' + esc(h.name) + '</strong><small>' + esc(h.dept || '') + (h.contact ? ' · ' + esc(h.contact) : '') + '</small></div></li>'
+      }).join('') || '<li class="muted">暂无医院记录</li>') + '</ul>' +
+    '</section>'
+  }
+
   function renderCare(prof, sub) {
+    if (sub === 'scores_unified') return renderUnifiedScores(prof)
     if (sub === 'hyperk_cardiac') {
       var list = filterPublicRecords(prof.hyperkCardiacLogs)
       return redlineBarHtml() + '<section class="card">' +
@@ -747,6 +1180,7 @@
   }
 
   function renderRecords(prof, sub) {
+    if (sub === 'hospitals') return renderEmergencyHospitals(prof)
     if (sub === 'meds') {
       var meds = filterPublicRecords(prof.meds)
       return '<section class="card">' +
@@ -819,11 +1253,12 @@
     '</section>'
   }
 
-  function openDialog(title, bodyHtml, onSubmit) {
-    var dlg = $('#dialog'), t = $('#dialog-title'), b = $('#dialog-body'), form = $('#dialog-form')
+  function openDialog(title, bodyHtml, onSubmit, submitLabel) {
+    var dlg = $('#dialog'), t = $('#dialog-title'), b = $('#dialog-body'), form = $('#dialog-form'), subBtn = $('#dialog-submit')
     if (!dlg || !form) return
     t.textContent = title
     b.innerHTML = bodyHtml
+    if (subBtn) subBtn.textContent = submitLabel || '保存'
     form.onsubmit = function (ev) {
       ev.preventDefault()
       var fd = new FormData(form)
@@ -833,6 +1268,92 @@
       dlg.close()
     }
     dlg.showModal()
+  }
+
+  function openErCardModal(prof) {
+    var dg = prof.tlsRecord || {}
+    var meds = filterPublicRecords(prof.meds)
+    function last(key) { return labsFor(prof, key, 'all').pop() }
+    var ua = last('URIC_ACID'), k = last('POTASSIUM'), ph = last('PHOSPHATE'), ca = last('CORR_CALCIUM')
+    var scr = last('SCR'), urine = last('URINE_24H')
+    function v(row, dec) { return row ? fmtNum(row.value, dec) : '待补' }
+    var primaries = ensureEmergencyHospitals(prof).filter(function (h) { return Number(h.rank) === 1 })
+    var medText = meds.map(function (m) { return m.name + '（' + (m.schedule || '') + '）' }).join('；')
+    var er1 = primaries.filter(function (h) { return h.group === 'heme_er' })[0] || primaries[0]
+
+    var plainSummary = [
+      '【急诊 30 秒交接摘要 · 小溶护宝 TlsPal】',
+      '患者：' + prof.name + (prof.ageYears != null ? '（' + prof.ageYears + '岁）' : ''),
+      '肿瘤与负荷：' + (dg.tumorBurdenText || prof.tag || '—'),
+      '方案与医生结论原话：' + (dg.regimenStartText || '—') + ' / ' + (dg.cairoBishopText || '—'),
+      '最新代谢四联：尿酸 ' + v(ua, 0) + ' μmol/L · K⁺ ' + v(k, 1) + ' mmol/L · 磷 ' + v(ph, 2) + ' mmol/L · 校正钙 ' + v(ca, 2) + ' mmol/L',
+      '肾功与尿量：SCr ' + v(scr, 0) + ' μmol/L · 24h 尿量 ' + v(urine, 0) + ' mL',
+      'G6PD 与拉布立酶：' + (dg.g6pdStatusText || '待补 · 拉布立酶使用前须有 G6PD 结果'),
+      '在用药物：' + (medText || '待补'),
+      '首选送医：' + (er1 ? (er1.name + ' ' + (er1.dept || '') + ' ' + (er1.doctor || '') + ' ' + (er1.phone || '')) : '未设置首选送医')
+    ].join('\n')
+
+    var bodyHtml = '<div class="er-card-modal">' +
+      '<div class="er-banner">🚨 高钾（K⁺ ≥6.0）、心悸、四肢麻木无力、抽搐或尿量骤减请立即拨打 120！以下为脱敏客观交接卡（不含私密记录）：</div>' +
+      '<div class="kv-grid er-grid5">' +
+        '<div class="kv-item"><span>① 患者与肿瘤负荷</span><strong>' + esc(prof.name) + (prof.ageYears != null ? ' · ' + esc(prof.ageYears) + '岁' : '') + '</strong><small>' + esc(dg.tumorBurdenText || prof.tag || '—') + '</small></div>' +
+        '<div class="kv-item"><span>② 启动方案与医生结论原话</span><strong>' + esc(dg.regimenStartText || '—') + '</strong><small>' + esc(dg.cairoBishopText || '—') + '</small></div>' +
+        '<div class="kv-item"><span>③ 最新代谢四联（红线一）</span><strong>UA ' + v(ua, 0) + ' · K⁺ ' + v(k, 1) + '</strong><small>磷 ' + v(ph, 2) + ' · 校正钙 ' + v(ca, 2) + ' mmol/L</small></div>' +
+        '<div class="kv-item"><span>④ 肾功/尿量与 G6PD（红线二）</span><strong>SCr ' + v(scr, 0) + ' · 尿量 ' + v(urine, 0) + ' mL</strong><small>' + esc(dg.g6pdStatusText || '待补 · 拉布立酶使用前须有 G6PD 结果') + '</small></div>' +
+        '<div class="kv-item"><span>⑤ 首选送医（TOP 1）</span><strong>' + (er1 ? esc(er1.name) : '未设置') + '</strong><small>' + (er1 ? esc((er1.dept || '') + ' · ' + (er1.doctor || '') + ' · ' + (er1.phone || '')) : '请前往「资料与报告 → 应急医院和医生」配置') + '</small></div>' +
+      '</div>' +
+      '<div class="er-block"><strong>当前在用药物</strong><p>' + esc(medText || '暂未登记在用药物') + '</p></div>' +
+      '<div class="er-block"><strong>主管医生行动计划原话</strong><p>' + esc(prof.actionPlan || '暂未登记医生行动计划原话') + '</p></div>' +
+      '<div class="er-block"><strong>🏠❤️ 各救治组首选送医（TOP 1）</strong>' +
+        (primaries.length
+          ? '<ul>' + primaries.map(function (h) {
+              return '<li><span class="tag ok">' + esc(groupLabelOf(h.group)) + '</span> <strong>' + esc(h.name) + '</strong> · ' + esc(h.dept || '') + ' · ' + esc(h.doctor || '') + ' · <b>' + esc(h.phone || '') + '</b>' + (h.capabilityVerified ? ' <span class="tag ok">✓ 已核能力</span>' : ' <span class="tag warn">⚠️ 未核能力</span>') + '</li>'
+            }).join('') + '</ul>'
+          : '<p class="muted">暂未设置首选送医医院，请前往「资料与报告 → 应急医院和医生」配置。</p>') +
+      '</div>' +
+    '</div>'
+
+    openDialog('🚑 急诊医生 30 秒接手卡', bodyHtml, function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(plainSummary).then(function () {
+          showToast('已复制 30 秒急诊交接摘要到剪贴板')
+        }).catch(function () {
+          showToast('已展示急诊接手卡')
+        })
+      } else {
+        showToast('已展示急诊接手卡')
+      }
+    }, '复制 30 秒交接摘要')
+  }
+
+  function saveUnifiedScoreData(prof, inp) {
+    var today = data().TODAY || '2026-11-27'
+    var evalDate = inp.date || today
+    var candidates = [
+      { metricKey: 'URIC_ACID', value: inp.uricAcid },
+      { metricKey: 'POTASSIUM', value: inp.potassium },
+      { metricKey: 'PHOSPHATE', value: inp.phosphate },
+      { metricKey: 'CORR_CALCIUM', value: inp.corrCalcium },
+      { metricKey: 'SCR', value: inp.scr },
+      { metricKey: 'URINE_24H', value: inp.urine24h }
+    ]
+    var labsToSave = []
+    candidates.forEach(function (c) {
+      var n = numOrNull(c.value)
+      if (n != null) labsToSave.push({ metricKey: c.metricKey, value: n, date: evalDate, carePhase: '评分试算联动', method: '统一评分录入', org: '患者自录' })
+    })
+    var savedCopy = Object.assign({}, inp)
+    state.scoreDraft = savedCopy
+    state.scoreSynced = true
+    persistRecord('unified_score', { inputs: savedCopy, labsToSave: labsToSave }, function (p) {
+      p.scoreInputs = Object.assign({}, savedCopy)
+      if (labsToSave.length) {
+        p.labs = (p.labs || []).concat(labsToSave.map(function (l) {
+          var d = defOf(l.metricKey)
+          return { metricKey: l.metricKey, date: l.date, value: l.value, unit: d ? d.unit : '', carePhase: l.carePhase, method: l.method, org: l.org }
+        }))
+      }
+    })
   }
 
   function persistRecord(kind, payload, localApply) {
@@ -865,6 +1386,160 @@
       return
     }
     if (act === 'draft-visit') { postDraftToAgent(buildVisitDraft(prof)); return }
+    if (act === 'open-er-card') { openErCardModal(prof); return }
+    if (act === 'jump-hospitals') {
+      state.hospGroupFilter = el.getAttribute('data-group') || 'all'
+      state.page = 'records'
+      state.sub.records = 'hospitals'
+      render()
+      return
+    }
+    if (act === 'filter-hosp-group') {
+      state.hospGroupFilter = el.getAttribute('data-group') || 'all'
+      render()
+      return
+    }
+    if (act === 'score-mode') {
+      state.scoreMode = el.getAttribute('data-mode') === 'voice' ? 'voice' : 'manual'
+      render()
+      return
+    }
+    if (act === 'fill-voice-score-demo') {
+      state.voiceDraftText = '化疗第2天，尿酸 612，血钾 6.4，血磷 1.72，校正钙 1.74，肌酐 138，肌酐参考上限 90，24h尿量 380，体重 68，室性早搏，无抽搐，G6PD 活性正常。'
+      render()
+      return
+    }
+    if (act === 'parse-save-voice-score') {
+      var vEl = $('#voice-score-input')
+      var vTxt = vEl ? vEl.value : state.voiceDraftText
+      if (!String(vTxt || '').trim()) { showToast('请先输入或填入急诊口述摘要'); return }
+      state.voiceDraftText = vTxt
+      saveUnifiedScoreData(prof, parseVoiceScoreText(vTxt, activeScoreInputs(prof)))
+      return
+    }
+    if (act === 'save-unified-score') {
+      saveUnifiedScoreData(prof, activeScoreInputs(prof))
+      return
+    }
+    if (act === 'reset-unified-score') {
+      state.scoreDraft = defaultScoreInputs(prof)
+      state.scoreSynced = true
+      render()
+      showToast('已恢复档案已存评分输入')
+      return
+    }
+    if (act === 'toggle-hosp-verify') {
+      var hid = el.getAttribute('data-hosp-id')
+      var hs = ensureEmergencyHospitals(prof)
+      for (var hi = 0; hi < hs.length; hi++) {
+        if (hs[hi].id === hid) hs[hi].capabilityVerified = Boolean(el.checked)
+      }
+      persistRecord('emergency_hospitals', { hospitals: hs }, function () {})
+      return
+    }
+    if (act === 'set-hosp-primary') {
+      var pid = el.getAttribute('data-hosp-id')
+      var plist = ensureEmergencyHospitals(prof)
+      var target = null
+      for (var pi = 0; pi < plist.length; pi++) if (plist[pi].id === pid) target = plist[pi]
+      if (!target) return
+      if (!target.capabilityVerified) {
+        showToast('请先勾选「🔒 防送错医院救治能力强制打勾门禁」再设为首选送医！')
+        return
+      }
+      var sameGroup = plist.filter(function (h) { return h.group === target.group && h.id !== target.id })
+        .sort(function (a, b) { return Number(a.rank || 99) - Number(b.rank || 99) })
+      target.rank = 1
+      sameGroup.forEach(function (h, idx) { h.rank = idx + 2 })
+      persistRecord('emergency_hospitals', { hospitals: plist }, function () {})
+      return
+    }
+    if (act === 'move-hosp-up' || act === 'move-hosp-down') {
+      var mid = el.getAttribute('data-hosp-id')
+      var allH = ensureEmergencyHospitals(prof)
+      var curH = null
+      for (var mi = 0; mi < allH.length; mi++) if (allH[mi].id === mid) curH = allH[mi]
+      if (!curH) return
+      var grpList = allH.filter(function (h) { return h.group === curH.group })
+        .sort(function (a, b) { return Number(a.rank || 99) - Number(b.rank || 99) })
+      var pos = grpList.indexOf(curH)
+      var swapPos = act === 'move-hosp-up' ? pos - 1 : pos + 1
+      if (swapPos < 0 || swapPos >= grpList.length) return
+      var tmp = grpList[pos]
+      grpList[pos] = grpList[swapPos]
+      grpList[swapPos] = tmp
+      grpList.forEach(function (h, idx) { h.rank = idx + 1 })
+      persistRecord('emergency_hospitals', { hospitals: allH }, function () {})
+      return
+    }
+    if (act === 'del-emerg-hospital') {
+      var did = el.getAttribute('data-hosp-id')
+      var delItem = null
+      prof.emergencyHospitals = ensureEmergencyHospitals(prof).filter(function (h) {
+        if (h.id === did) { delItem = h; return false }
+        return true
+      })
+      if (delItem) normalizeGroupRanks(prof, delItem.group)
+      persistRecord('emergency_hospitals', { hospitals: prof.emergencyHospitals }, function () {})
+      return
+    }
+    if (act === 'add-emerg-hospital' || act === 'edit-emerg-hospital') {
+      var isEdit = act === 'edit-emerg-hospital'
+      var editId = isEdit ? el.getAttribute('data-hosp-id') : ''
+      var existing = null
+      if (isEdit) {
+        var curList = ensureEmergencyHospitals(prof)
+        for (var ei = 0; ei < curList.length; ei++) if (curList[ei].id === editId) existing = curList[ei]
+      }
+      var initGrp = existing ? existing.group : (state.hospGroupFilter !== 'all' ? state.hospGroupFilter : 'heme_er')
+      var grpOpts = emergencyHospitalGroups().map(function (g) {
+        return '<option value="' + esc(g.key) + '"' + (g.key === initGrp ? ' selected' : '') + '>' + esc(g.label) + '</option>'
+      }).join('')
+      openDialog(isEdit ? '编辑应急医院与医生' : '新增应急医院与医生',
+        '<label class="fld"><span>救治路径分组 *</span><select name="group">' + grpOpts + '</select></label>' +
+        '<label class="fld"><span>医院名称 *</span><input name="name" required value="' + esc(existing ? existing.name : '') + '" placeholder="如：示范中心医院（血液肿瘤急诊）"></label>' +
+        '<label class="fld"><span>接诊科室</span><input name="dept" value="' + esc(existing ? existing.dept : '') + '" placeholder="如：血液科急诊 / 肾内重症"></label>' +
+        '<label class="fld"><span>对接医生/团队</span><input name="doctor" value="' + esc(existing ? existing.doctor : '') + '" placeholder="如：陈立群 主任"></label>' +
+        '<label class="fld"><span>急诊/联络电话</span><input name="phone" value="' + esc(existing ? existing.phone : '') + '" placeholder="如：010-80001401"></label>' +
+        '<label class="fld"><span>距家距离 (km)</span><input name="distanceKm" type="number" step="0.1" value="' + esc(existing && existing.distanceKm != null ? existing.distanceKm : '') + '" placeholder="如：3.4"></label>' +
+        '<label class="fld"><span>救治能力与绿色通道备注</span><input name="note" value="' + esc(existing ? existing.note : '') + '" placeholder="如：24h 拉布立酶备药 + 心电监护"></label>' +
+        '<label class="chk-pill"><input type="checkbox" name="capabilityVerified" value="1"' + (existing && existing.capabilityVerified ? ' checked' : '') + '><span>🔒 已核实该院具备对应救治能力（防送错医院门禁）</span></label>',
+        function (v) {
+          var hsList = ensureEmergencyHospitals(prof)
+          if (isEdit && existing) {
+            var oldGrp = existing.group
+            existing.group = v.group
+            existing.name = v.name.trim()
+            existing.dept = v.dept || ''
+            existing.doctor = v.doctor || ''
+            existing.phone = v.phone || ''
+            existing.distanceKm = v.distanceKm !== '' ? Number(v.distanceKm) : null
+            existing.note = v.note || ''
+            existing.capabilityVerified = Boolean(v.capabilityVerified)
+            if (oldGrp !== v.group) {
+              normalizeGroupRanks(prof, oldGrp)
+              existing.rank = hsList.filter(function (h) { return h.group === v.group }).length
+            }
+          } else {
+            var newRank = hsList.filter(function (h) { return h.group === v.group }).length + 1
+            hsList.push({
+              id: 'eh-' + Date.now().toString(36),
+              group: v.group,
+              rank: newRank,
+              name: v.name.trim(),
+              dept: v.dept || '',
+              doctor: v.doctor || '',
+              phone: v.phone || '',
+              distanceKm: v.distanceKm !== '' ? Number(v.distanceKm) : null,
+              capabilityVerified: Boolean(v.capabilityVerified),
+              note: v.note || ''
+            })
+          }
+          normalizeGroupRanks(prof, v.group)
+          persistRecord('emergency_hospitals', { hospitals: hsList }, function () {})
+        })
+      return
+    }
 
     if (act === 'create-subject') {
       openDialog('新建患者档案',
@@ -878,7 +1553,7 @@
             id: newId, name: v.name.trim(), ageYears: v.ageYears ? Number(v.ageYears) : null, isDemo: false,
             tag: v.tag || '新建肿瘤溶解综合征（TLS）随访档案', headline: v.name.trim() + ' 的本机 TLS 监测档案，可陆续录入 Cairo-Bishop 要素原文、代谢四联与水化出入量。',
             anchorDate: v.anchorDate || today, anchorLabel: '建档起点', dashKeys: ['URIC_ACID', 'POTASSIUM', 'URINE_24H', 'SCR'],
-            tlsRecord: {}, metabolicPanels: [], treatments: [], labs: [], hydrationIoLogs: [], hyperkCardiacLogs: [], urateG6pdLogs: [], rrtNephroLogs: [], meds: [], visitPrep: [], feelings: [], reports: [], docs: [], hospitals: [], savedTrials: []
+            tlsRecord: {}, metabolicPanels: [], treatments: [], labs: [], hydrationIoLogs: [], hyperkCardiacLogs: [], urateG6pdLogs: [], rrtNephroLogs: [], meds: [], visitPrep: [], feelings: [], reports: [], docs: [], hospitals: [], emergencyHospitals: [], scoreInputs: null, savedTrials: []
           }
           data().profiles.push(newProf)
           state.profileId = newId
@@ -1157,13 +1832,35 @@
       if (actBtn) { handleAction(actBtn.getAttribute('data-action'), actBtn); return }
     })
 
+    function syncUnifiedScoreFromForm(formEl) {
+      var prof = currentProfile()
+      var draft = Object.assign({}, activeScoreInputs(prof))
+      var fd = new FormData(formEl)
+      fd.forEach(function (v, k) { draft[k] = v })
+      state.scoreDraft = draft
+      state.scoreSynced = false
+      var area = $('#score-live-area')
+      if (area) area.innerHTML = renderScoreLiveArea(draft)
+      var badge = $('#score-live-badge')
+      if (badge) {
+        badge.className = 'tag warn'
+        badge.textContent = '⚡ 实时试算中（未保存）'
+      }
+    }
+
     document.addEventListener('change', function (ev) {
       var t = ev.target
+      if (t.form && t.form.id === 'unified-score-form') {
+        syncUnifiedScoreFromForm(t.form)
+        return
+      }
       if (t.id === 'profile-select') {
         state.profileId = t.value
         var prof = currentProfile()
         state.sel = (prof.dashKeys && prof.dashKeys.length) ? prof.dashKeys.slice() : ['URIC_ACID', 'POTASSIUM', 'URINE_24H', 'SCR']
         state.pinnedPoint = null
+        state.scoreDraft = null
+        state.scoreSynced = true
         render()
       } else if (t.id === 'chart-range') {
         state.range = t.value; render()
@@ -1181,7 +1878,61 @@
     })
 
     document.addEventListener('input', function (ev) {
-      if (ev.target.id === 'trial-kw') { state.trialPrefs.keyword = ev.target.value; render() }
+      var t = ev.target
+      if (t.form && t.form.id === 'unified-score-form') {
+        syncUnifiedScoreFromForm(t.form)
+        return
+      }
+      if (t.id === 'voice-score-input') {
+        state.voiceDraftText = t.value
+        return
+      }
+      if (t.id === 'trial-kw') { state.trialPrefs.keyword = t.value; render() }
+    })
+
+    document.addEventListener('dragstart', function (ev) {
+      var card = ev.target.closest && ev.target.closest('[data-drag-hosp]')
+      if (!card) return
+      state.dragHospId = card.getAttribute('data-drag-hosp')
+      if (ev.dataTransfer) {
+        ev.dataTransfer.effectAllowed = 'move'
+        ev.dataTransfer.setData('text/plain', state.dragHospId)
+      }
+    })
+
+    document.addEventListener('dragover', function (ev) {
+      var card = ev.target.closest && ev.target.closest('[data-drag-hosp]')
+      if (!card || !state.dragHospId) return
+      ev.preventDefault()
+    })
+
+    document.addEventListener('drop', function (ev) {
+      var card = ev.target.closest && ev.target.closest('[data-drag-hosp]')
+      if (!card || !state.dragHospId) return
+      ev.preventDefault()
+      var targetId = card.getAttribute('data-drag-hosp')
+      var srcId = state.dragHospId
+      state.dragHospId = null
+      if (!srcId || !targetId || srcId === targetId) return
+      var prof = currentProfile()
+      var allH = ensureEmergencyHospitals(prof)
+      var srcH = null, dstH = null
+      for (var i = 0; i < allH.length; i++) {
+        if (allH[i].id === srcId) srcH = allH[i]
+        if (allH[i].id === targetId) dstH = allH[i]
+      }
+      if (!srcH || !dstH || srcH.group !== dstH.group) {
+        showToast('仅支持同一救治分组内拖拽调整 TOP 1-3 顺序')
+        return
+      }
+      var grpList = allH.filter(function (h) { return h.group === srcH.group })
+        .sort(function (a, b) { return Number(a.rank || 99) - Number(b.rank || 99) })
+      var fromIdx = grpList.indexOf(srcH)
+      var toIdx = grpList.indexOf(dstH)
+      if (fromIdx < 0 || toIdx < 0) return
+      grpList.splice(toIdx, 0, grpList.splice(fromIdx, 1)[0])
+      grpList.forEach(function (h, idx) { h.rank = idx + 1 })
+      persistRecord('emergency_hospitals', { hospitals: allH }, function () {})
     })
 
     if ($('#btn-theme')) $('#btn-theme').onclick = function () {

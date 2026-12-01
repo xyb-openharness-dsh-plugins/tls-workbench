@@ -608,11 +608,140 @@
     }
   ]
 
+  /* v0.2.0：应急医院分组、四大 TLS 干预路径、演示档案的应急医院与统一评分输入 */
+  var EMERGENCY_HOSPITAL_GROUPS = [
+    { key: 'heme_er', label: '血液肿瘤急诊拉布立酶备药组' },
+    { key: 'crrt_icu', label: '重症肾内 24h CRRT 透析组' },
+    { key: 'g6pd_lab', label: '急诊冰浴尿酸与 G6PD 检验组' }
+  ]
+
+  var TLS_INTERVENTION_PATHWAYS = [
+    {
+      key: 'HYDRATION_ALLOPURINOL',
+      title: '强力静脉水化 + 别嘌醇/非布司他',
+      subtitle: '中高危 TLS 预防与基础降尿酸路径；禁盲目碱化尿液',
+      badge: '预防基础路径',
+      linkedGroup: 'heme_er',
+      dims: {
+        indication: '高肿瘤负荷/高 LDH 化疗启动前 1–2 天起的预防；基线尿酸偏高或已有实验室要素异常',
+        safetyRule: '禁盲目碱化尿液（磷酸钙沉积风险）；别嘌醇有皮疹史须告知医生，可由医生改用非布司他；化疗期间勿自行加减',
+        labThreshold: '尿酸 ≥476 μmol/L、K⁺ ≥6.0 mmol/L、磷 ≥1.45 mmol/L、校正钙 ≤1.75 mmol/L 任两项异常须立即告知主管团队',
+        renalRule: '维持足量尿量（常以 ≥80–100 mL/m²/h 为参考，目标以主管团队为准）；少尿或容量过负荷须尽早联系肾内科',
+        durationWindow: '化疗前 1–2 天起至化疗后约 3–7 天；别嘌醇起效需数日，不能替代已升高尿酸的快速酶解',
+        monitoringKey: '出入量与体重、尿酸、K⁺、PO₄、校正钙、SCr；高危期按医嘱每 4–6 h 复查'
+      },
+      reminders: [
+        '水化期间每日记录饮水/输液量与 24h 尿量，尿量骤减立即联系主管团队',
+        '不要自行服用碳酸氢钠碱化尿液，是否使用以主管医生医嘱为准'
+      ],
+      doctorQuestions: [
+        '本次水化目标尿量与每日出入量上限是多少？是否需要利尿剂？',
+        '我的别嘌醇/非布司他起始日与停药时间窗如何安排？'
+      ]
+    },
+    {
+      key: 'RASBURICASE_RESCUE',
+      title: '拉布立酶快速酶解尿酸（须先排 G6PD 与冰浴送检）',
+      subtitle: '尿酸显著升高或实验室 TLS 时的快速降尿酸抢救路径',
+      badge: '红线二 · G6PD 前置',
+      linkedGroup: 'g6pd_lab',
+      dims: {
+        indication: '基线尿酸显著升高的高危患者，或已出现实验室 TLS 要素需要数小时内降尿酸',
+        safetyRule: '必须先排 G6PD 缺乏（缺乏者绝对禁忌：溶血/高铁血红蛋白血症）；血样须冰浴立即送检，否则体外继续酶解致尿酸假性偏低',
+        labThreshold: '用药前基线尿酸（冰浴）、G6PD 活性结果；用药后 4–6 h 复测冰浴尿酸对照',
+        renalRule: '不依赖肾功调量，但合并 AKI/少尿仍须同步水化与肾内科评估',
+        durationWindow: '常见为单次或短疗程（1–7 天，按医嘱），数小时内起效；用药前须有 G6PD 结果',
+        monitoringKey: '冰浴尿酸、G6PD、LDH/游离血红蛋白（溶血）、高铁血红蛋白与 SpO₂'
+      },
+      reminders: [
+        'G6PD 结果未出之前，不接受拉布立酶；急诊请直接出示 G6PD 报告或告知「未检测」',
+        '抽尿酸血样须放冰水浴并立即送检，请告知护士'
+      ],
+      doctorQuestions: [
+        '我的 G6PD 活性结果是否已核对，医生与药师是否已双签？',
+        '用药后几小时复查冰浴尿酸，下一步是否继续用药？'
+      ]
+    },
+    {
+      key: 'HYPERKALEMIA_CARDIAC',
+      title: '高钾 ≥6.0 钙剂护心 + 降钾',
+      subtitle: '高钾红线：心电监护下护心、转移钾与促排钾',
+      badge: '红线一 · 急诊',
+      linkedGroup: 'heme_er',
+      dims: {
+        indication: 'K⁺ ≥6.0 mmol/L，或伴心悸、肌无力麻木、心电图 T 波高尖/QRS 增宽等',
+        safetyRule: '静脉钙剂须心电监护下由医护给药；严禁自行补钾或服用含钾药物/保钾利尿剂；高磷合并低钙时钙剂用量由医生权衡',
+        labThreshold: 'K⁺ ≥6.0 红线；K⁺ ≥6.5 或有心电图改变按危重急诊处理；复测排除溶血假性高钾',
+        renalRule: '少尿时钾排出受限；24h 尿量 <400 mL 或 <0.5 mL/kg/h 须尽早联系肾内科评估 CRRT',
+        durationWindow: '数分钟至 1 小时内启动心电监护与护心降钾；钙剂作用约 30–60 min，需重复评估',
+        monitoringKey: '12 导联心电图、血钾每 1–2 h、血糖（胰岛素后防低血糖）、尿量'
+      },
+      reminders: [
+        '心悸、胸闷、四肢麻木无力或尿量明显减少，请立即拨打 120 前往首选送医医院',
+        '携带最近心电图与血钾曲线，供急诊医生对照'
+      ],
+      doctorQuestions: [
+        '若血钾再升高，家里/门诊可做什么，何时必须去急诊？',
+        '我的肾功与尿量情况是否需要提前联系肾内科？'
+      ]
+    },
+    {
+      key: 'CRRT_HEMODIALYSIS',
+      title: '难治高钾/高磷低钙/少尿 AKI 急诊 CRRT',
+      subtitle: '药物处理无效或少尿 AKI 时的 24h 肾替代路径',
+      badge: '肾替代路径',
+      linkedGroup: 'crrt_icu',
+      dims: {
+        indication: '难治高钾（处理后仍 ≥6.0 或反复反弹）、高磷伴低钙症状、少尿/无尿 AKI、容量过负荷',
+        safetyRule: '需建立血管通路并评估抗凝与出血风险；多在 ICU 开展，由肾内科/重症团队决定',
+        labThreshold: 'K⁺ 持续 ≥6.0；磷 ≥1.45 且校正钙 ≤1.75 并伴症状；SCr ≥1.5×ULN',
+        renalRule: '尿量 <0.5 mL/kg/h 持续数小时或无尿；药物与利尿无反应时尽早评估',
+        durationWindow: '24h 可启动，多持续 1 至数天，随肾功与电解质恢复由团队决定撤离',
+        monitoringKey: '电解质每 2–6 h、血流动力学、滤器凝血与出血、用药剂量（部分药物可被清除）'
+      },
+      reminders: [
+        '提前知道首选 CRRT 医院的急诊电话与对接医生，可缩短转运时间',
+        '转院前须核实对方具备 24h CRRT 与 ICU 能力（防送错医院门禁）'
+      ],
+      doctorQuestions: [
+        '什么情况下需要立刻转入能做 CRRT 的医院？',
+        '我的血管通路与抗凝/出血风险如何评估？'
+      ]
+    }
+  ]
+
+  profiles[0].emergencyHospitals = [
+    { id: 'eh-a-1', group: 'heme_er', rank: 1, name: '示范中心医院（血液肿瘤急诊）', dept: '血液科急诊 / 急诊抢救区', doctor: '陈立群 主任（拉布立酶备药）', phone: '010-80001401', distanceKm: 3.4, capabilityVerified: true, note: '24h 拉布立酶药房备药 + 心电监护抢救区' },
+    { id: 'eh-a-2', group: 'heme_er', rank: 2, name: '市第一人民医院东院', dept: '血液内科急诊', doctor: '周海涛 副主任', phone: '010-80002409', distanceKm: 6.8, capabilityVerified: true, note: '血液肿瘤急诊绿色通道，高钾处置流程' },
+    { id: 'eh-a-3', group: 'heme_er', rank: 3, name: '区人民医院急诊科', dept: '急诊科', doctor: '王磊 医生', phone: '010-80003417', distanceKm: 2.1, capabilityVerified: false, note: '距家最近，拉布立酶备药能力待核实' },
+    { id: 'eh-a-4', group: 'crrt_icu', rank: 1, name: '示范中心医院（肾内重症）', dept: '肾内科 / 重症医学科', doctor: '孙敏 主任（CRRT）', phone: '010-80001455', distanceKm: 3.4, capabilityVerified: true, note: '24h CRRT 与血液净化中心' },
+    { id: 'eh-a-5', group: 'crrt_icu', rank: 2, name: '市第一人民医院东院', dept: '重症医学科', doctor: '赵凯 副主任', phone: '010-80002455', distanceKm: 6.8, capabilityVerified: true, note: 'ICU 可床旁 CRRT' },
+    { id: 'eh-a-6', group: 'g6pd_lab', rank: 1, name: '示范中心医院检验科', dept: '急诊检验科', doctor: '吴静 主管技师', phone: '010-80001488', distanceKm: 3.4, capabilityVerified: true, note: '急诊冰浴尿酸 + G6PD 活性 2 h 出结果' },
+    { id: 'eh-a-7', group: 'g6pd_lab', rank: 2, name: '市第一人民医院东院检验科', dept: '急诊检验科', doctor: '郑涛 医生', phone: '010-80002488', distanceKm: 6.8, capabilityVerified: false, note: 'G6PD 急检时限待核实' }
+  ]
+  profiles[0].scoreInputs = {
+    date: '2026-10-21', uricAcid: 612, potassium: 6.4, phosphate: 1.72, corrCalcium: 1.74,
+    scr: 138, uln: 90, urine24h: 380, weightKg: 68, arrhythmiaFlag: '1', seizureFlag: '0', g6pd: 'normal'
+  }
+
+  profiles[1].emergencyHospitals = [
+    { id: 'eh-b-1', group: 'heme_er', rank: 1, name: '示范肿瘤中心急诊', dept: '血液科急诊 / 日间病房', doctor: '林海 主任', phone: '010-80005401', distanceKm: 4.2, capabilityVerified: true, note: '维奈克拉爬坡期 TLS 应急与拉布立酶备药' },
+    { id: 'eh-b-2', group: 'heme_er', rank: 2, name: '市肿瘤医院急诊科', dept: '急诊科', doctor: '何静 副主任', phone: '010-80006409', distanceKm: 7.5, capabilityVerified: false, note: '备药能力待核实' },
+    { id: 'eh-b-3', group: 'crrt_icu', rank: 1, name: '示范肿瘤中心肾内科', dept: '肾内科 / ICU', doctor: '徐明 主任', phone: '010-80005455', distanceKm: 4.2, capabilityVerified: true, note: '24h CRRT' },
+    { id: 'eh-b-4', group: 'g6pd_lab', rank: 1, name: '示范肿瘤中心检验科', dept: '急诊检验科', doctor: '蒋红 主管技师', phone: '010-80005488', distanceKm: 4.2, capabilityVerified: true, note: '冰浴尿酸与 G6PD 急检' }
+  ]
+  profiles[1].scoreInputs = {
+    date: '2026-10-06', uricAcid: 330, potassium: 4.4, phosphate: 1.15, corrCalcium: 2.33,
+    scr: 85, uln: 104, urine24h: 1900, weightKg: 58, arrhythmiaFlag: '0', seizureFlag: '0', g6pd: 'normal'
+  }
+
   global.DEMO_DATA = {
     TODAY: TODAY,
     METRIC_GROUPS: METRIC_GROUPS,
     METRIC_DEFS: METRIC_DEFS,
     TRIAL_SAMPLES: TRIAL_SAMPLES,
+    EMERGENCY_HOSPITAL_GROUPS: EMERGENCY_HOSPITAL_GROUPS,
+    TLS_INTERVENTION_PATHWAYS: TLS_INTERVENTION_PATHWAYS,
     profiles: profiles
   }
 })(typeof window !== 'undefined' ? window : globalThis)
